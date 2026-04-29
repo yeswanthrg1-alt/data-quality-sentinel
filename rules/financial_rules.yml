@@ -1,0 +1,83 @@
+rules:
+  - name: transactions_no_null_amount
+    table: transactions
+    column: amount
+    type: not_null
+    sql: SELECT COUNT(*) as failures FROM transactions WHERE amount IS NULL
+    threshold: 0
+    severity: ERROR
+    description: Transaction amounts must never be null
+    tags: [financial, critical]
+
+  - name: transactions_positive_amount
+    table: transactions
+    column: amount
+    type: range
+    sql: SELECT COUNT(*) as failures FROM transactions WHERE amount < 0 AND transaction_type = 'CREDIT'
+    threshold: 0
+    severity: ERROR
+    description: Credit transactions must have positive amounts
+    tags: [financial, business-rule]
+
+  - name: accounts_unique_account_id
+    table: accounts
+    column: account_id
+    type: unique
+    sql: SELECT COUNT(*) - COUNT(DISTINCT account_id) as failures FROM accounts
+    threshold: 0
+    severity: ERROR
+    description: Account IDs must be unique
+    tags: [integrity, pk]
+
+  - name: transactions_referential_integrity
+    table: transactions
+    column: account_id
+    type: referential
+    sql: >
+      SELECT COUNT(*) as failures FROM transactions t
+      LEFT JOIN accounts a ON t.account_id = a.account_id
+      WHERE a.account_id IS NULL
+    threshold: 0
+    severity: ERROR
+    description: All transactions must reference a valid account
+    tags: [integrity, referential]
+
+  - name: accounts_email_format
+    table: accounts
+    column: email
+    type: format
+    sql: >
+      SELECT COUNT(*) as failures FROM accounts
+      WHERE email IS NOT NULL AND email NOT LIKE '%@%.%'
+    threshold: 0
+    severity: WARNING
+    description: Email addresses should follow basic format
+    tags: [format, contact]
+
+  - name: transactions_freshness
+    table: transactions
+    column: created_at
+    type: freshness
+    sql: >
+      SELECT CASE
+        WHEN MAX(created_at) < DATEADD(hour, -24, CURRENT_TIMESTAMP) THEN 1
+        ELSE 0
+      END as failures FROM transactions
+    threshold: 0
+    severity: WARNING
+    description: Transactions table should receive new data within 24 hours
+    tags: [freshness, pipeline]
+
+  - name: customer_profile_completeness
+    table: customer_profile
+    column: risk_score
+    type: completeness
+    sql: >
+      SELECT CASE
+        WHEN (COUNT(*) - COUNT(risk_score)) * 1.0 / NULLIF(COUNT(*), 0) > 0.05 THEN 1
+        ELSE 0
+      END as failures FROM customer_profile
+    threshold: 0
+    severity: WARNING
+    description: Risk scores should be populated for >95% of customers
+    tags: [completeness, risk]
